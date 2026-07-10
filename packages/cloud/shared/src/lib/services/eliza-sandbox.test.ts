@@ -198,6 +198,61 @@ afterEach(() => {
   restoreWebSocketPair();
 });
 
+describe("buildAgentSandboxInsertValues", () => {
+  test("derives shared-agent defaults and strips reserved caller config", async () => {
+    const { buildAgentSandboxInsertValues } = await import("./eliza-sandbox.ts?actual");
+
+    const values = buildAgentSandboxInsertValues({
+      organizationId: "22222222-2222-4222-8222-222222222222",
+      userId: "33333333-3333-4333-8333-333333333333",
+      agentName: "shared-agent",
+      agentConfig: {
+        system: "You are shared-agent.",
+        __agentUpgradedFrom: "caller-forged",
+      },
+    });
+
+    expect(values).toMatchObject({
+      organization_id: "22222222-2222-4222-8222-222222222222",
+      user_id: "33333333-3333-4333-8333-333333333333",
+      agent_name: "shared-agent",
+      agent_config: { system: "You are shared-agent." },
+      environment_vars: {},
+      status: "running",
+      execution_tier: "shared",
+      database_status: "none",
+    });
+    expect((values.agent_config as Record<string, unknown>).__agentUpgradedFrom).toBeUndefined();
+  });
+
+  test("derives dedicated status, character ownership, docker image, and storage-ready environment", async () => {
+    const { buildAgentSandboxInsertValues } = await import("./eliza-sandbox.ts?actual");
+
+    const values = buildAgentSandboxInsertValues({
+      organizationId: "22222222-2222-4222-8222-222222222222",
+      userId: "33333333-3333-4333-8333-333333333333",
+      characterId: "44444444-4444-4444-8444-444444444444",
+      agentName: "dedicated-agent",
+      agentConfig: { character: { name: "Aurora" } },
+      environmentVars: { ELIZA_API_TOKEN: "agent_secret" },
+      executionTier: "dedicated-always",
+      dockerImage: "ghcr.io/elizaos/eliza:latest",
+    });
+
+    expect(values).toMatchObject({
+      character_id: "44444444-4444-4444-8444-444444444444",
+      docker_image: "ghcr.io/elizaos/eliza:latest",
+      environment_vars: { ELIZA_API_TOKEN: "agent_secret" },
+      status: "pending",
+      execution_tier: "dedicated-always",
+      database_status: "none",
+    });
+    expect((values.agent_config as Record<string, unknown>).__agentCharacterOwnership).toBe(
+      "reuse-existing",
+    );
+  });
+});
+
 describe("resolveSandboxContainerLaunchConfig", () => {
   test("maps stored waifu container hints to sandbox provider launch config", () => {
     expect(
@@ -1021,8 +1076,8 @@ describe("ElizaSandboxService provision — node attribution guard (C1b)", () =>
       const errorUpdate = updateSpy.mock.calls.find(
         (c) => (c[1] as { status?: string }).status === "error",
       );
-      expect(errorUpdate).toBeDefined();
-      expect((errorUpdate?.[1] as { error_message?: string }).error_message).toContain(
+      if (!errorUpdate) throw new Error("expected an error status update");
+      expect((errorUpdate[1] as { error_message?: string }).error_message).toContain(
         "provision attribution guard:",
       );
 
@@ -1053,7 +1108,8 @@ describe("ElizaSandboxService provision — node attribution guard (C1b)", () =>
       const errorUpdate = updateSpy.mock.calls.find(
         (c) => (c[1] as { status?: string }).status === "error",
       );
-      expect((errorUpdate?.[1] as { error_message?: string }).error_message).toContain(
+      if (!errorUpdate) throw new Error("expected an error status update");
+      expect((errorUpdate[1] as { error_message?: string }).error_message).toContain(
         "provision attribution guard:",
       );
       expect(create).toHaveBeenCalledTimes(1);
@@ -1079,8 +1135,8 @@ describe("ElizaSandboxService provision — node attribution guard (C1b)", () =>
       const runningUpdate = updateSpy.mock.calls.find(
         (c) => (c[1] as { status?: string }).status === "running",
       );
-      expect(runningUpdate).toBeDefined();
-      expect((runningUpdate?.[1] as { node_id?: string }).node_id).toBe("node-1");
+      if (!runningUpdate) throw new Error("expected a running status update");
+      expect((runningUpdate[1] as { node_id?: string }).node_id).toBe("node-1");
     },
   );
 });
@@ -3511,8 +3567,8 @@ describe("ElizaSandboxService.provision dedup + port-collision retry (LARP H2)",
       const errorWrite = updateSpy.mock.calls.find(
         ([, data]) => (data as { status?: string }).status === "error",
       );
-      expect(errorWrite).toBeDefined();
-      expect(String((errorWrite?.[1] as { error_message?: string }).error_message)).toContain(
+      if (!errorWrite) throw new Error("expected an error status write");
+      expect(String((errorWrite[1] as { error_message?: string }).error_message)).toContain(
         "provision attribution guard:",
       );
     } finally {
@@ -3585,8 +3641,8 @@ describe("ElizaSandboxService.provision dedup + port-collision retry (LARP H2)",
       const runningWrite = updateSpy.mock.calls.find(
         ([, data]) => (data as { status?: string }).status === "running",
       );
-      expect(runningWrite).toBeDefined();
-      expect((runningWrite?.[1] as { sandbox_id?: string }).sandbox_id).toBe("sandbox-blue-1");
+      if (!runningWrite) throw new Error("expected a running status write");
+      expect((runningWrite[1] as { sandbox_id?: string }).sandbox_id).toBe("sandbox-blue-1");
     } finally {
       findSpy.mockRestore();
       lockSpy.mockRestore();
@@ -3670,8 +3726,8 @@ describe("ElizaSandboxService.provision dedup + port-collision retry (LARP H2)",
       const errorWrite = updateSpy.mock.calls.find(
         ([, data]) => (data as { status?: string }).status === "error",
       );
-      expect(errorWrite).toBeDefined();
-      expect(String((errorWrite?.[1] as { error_message?: string }).error_message)).toContain(
+      if (!errorWrite) throw new Error("expected an error status write");
+      expect(String((errorWrite[1] as { error_message?: string }).error_message)).toContain(
         "provision attribution guard:",
       );
     } finally {

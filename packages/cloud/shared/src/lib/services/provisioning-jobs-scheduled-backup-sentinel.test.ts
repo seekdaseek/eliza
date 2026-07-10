@@ -365,6 +365,36 @@ describe("enqueueAgent*Once — real lifecycle-job inserts", () => {
     expect(await jobsOfType(agentId, JOB_TYPES.AGENT_PROVISION)).toHaveLength(1);
   });
 
+  test("transaction-scoped provision enqueue rolls back with its caller and commits with it", async () => {
+    const rollbackAgent = await seedAgent();
+    await expect(
+      dbWrite.transaction(async (tx) => {
+        await provisioningJobService.enqueueAgentProvisionOnceInTx(tx, {
+          agentId: rollbackAgent.agentId,
+          organizationId: rollbackAgent.orgId,
+          userId: rollbackAgent.userId,
+          agentName: "rollback-agent",
+        });
+        throw new Error("rollback sentinel");
+      }),
+    ).rejects.toThrow("rollback sentinel");
+    expect(await jobsOfType(rollbackAgent.agentId, JOB_TYPES.AGENT_PROVISION)).toHaveLength(0);
+
+    const commitAgent = await seedAgent();
+    const committed = await dbWrite.transaction((tx) =>
+      provisioningJobService.enqueueAgentProvisionOnceInTx(tx, {
+        agentId: commitAgent.agentId,
+        organizationId: commitAgent.orgId,
+        userId: commitAgent.userId,
+        agentName: "commit-agent",
+      }),
+    );
+
+    expect(committed.created).toBe(true);
+    expect(committed.job.type).toBe(JOB_TYPES.AGENT_PROVISION);
+    expect(await jobsOfType(commitAgent.agentId, JOB_TYPES.AGENT_PROVISION)).toHaveLength(1);
+  });
+
   test("suspend/resume/sleep/restart each enqueue their own pending job", async () => {
     const cases: Array<{
       type: string;
