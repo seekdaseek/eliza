@@ -65,16 +65,33 @@ function path_matches_lcov(current_path, changed_path,    current_len, changed_l
       if (path_matches_lcov(current, cf)) { matched = cf; break }
     }
     if (matched != "") {
-      changed_count++
-      changed_sum += pct
-      printf "  %6.2f%% %s\n", pct, matched
-      if (pct + 0 < threshold + 0) below[matched] = pct
+      # Aggregate per file across ALL lcov inputs BEFORE thresholding. The same
+      # source can appear in several lane reports — its own focused lane at real
+      # coverage plus another package's lane that merely imports it at ~2%. Keep
+      # the file's BEST-lane percentage so an incidental low record cannot fail a
+      # file whose real coverage clears the floor (#16043). Counting, the mean,
+      # and the below[] verdict are all computed from file_pct in END.
+      if (!(matched in file_pct) || pct + 0 > file_pct[matched] + 0) {
+        file_pct[matched] = pct
+      }
     }
   }
   current = ""; lines_found = 0; lines_hit = 0
 }
 
 END {
+  # Collapse the per-file best-lane records into the verdict inputs: one row per
+  # changed file, the mean over files (not over raw records), and a below[] entry
+  # only when the file's aggregated coverage is under the floor (#16043).
+  changed_count = 0
+  changed_sum = 0
+  for (f in file_pct) {
+    changed_count++
+    changed_sum += file_pct[f]
+    printf "  %6.2f%% %s\n", file_pct[f], f
+    if (file_pct[f] + 0 < threshold + 0) below[f] = file_pct[f]
+  }
+
   if (changed_count == 0) {
     print "no changed files matched the LCOV report"
     if (changed != "" && ENVIRON["COVERAGE_GATE_ENFORCE"] == "1") {
