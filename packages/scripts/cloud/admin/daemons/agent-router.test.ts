@@ -61,6 +61,22 @@ describe("sendResponse", () => {
     releaseSecondChunk?.();
     await relay;
   });
+
+  it("ends bodyless upstream responses without opening a stream", async () => {
+    let ended = false;
+    const output = {
+      statusCode: 0,
+      setHeader() {},
+      end() {
+        ended = true;
+      },
+    } as unknown as ServerResponse;
+
+    await sendResponse(output, new Response(null, { status: 204 }));
+
+    expect(output.statusCode).toBe(204);
+    expect(ended).toBe(true);
+  });
 });
 
 describe("resolveSandboxRouting", () => {
@@ -284,6 +300,17 @@ describe("handleRequest — agent-host CORS preflight (#15347)", () => {
       fakeReq("GET", "cp-internal.example"),
     );
     expect(res.status).toBe(404);
+  });
+
+  it("serves health checks and rejects malformed routing ids before lookup", async () => {
+    const health = await handleRequest(new URL("http://router/healthz"));
+    const malformed = await handleRequest(
+      new URL("http://router/agents/not-a-uuid/routing"),
+    );
+
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ ok: true });
+    expect(malformed.status).toBe(400);
   });
 });
 

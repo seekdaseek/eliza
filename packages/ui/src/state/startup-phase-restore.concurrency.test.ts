@@ -10,6 +10,8 @@
 // boundaries are stubbed.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { savePendingCloudHandoff } from "../cloud/handoff/pending-handoff-store";
+import { setBootConfig } from "../config/boot-config";
 import type { PersistedActiveServer } from "./persistence";
 import {
   clearPersistedActiveServer,
@@ -81,6 +83,7 @@ describe("cloud restore routes the client without waiting on the Steward refresh
 
   beforeEach(() => {
     localStorage.clear();
+    setBootConfig({ branding: {}, preferSharedCloudTier: false });
     pendingRequests.length = 0;
     fetchMock = vi.fn(
       (input: RequestInfo | URL) =>
@@ -158,6 +161,35 @@ describe("cloud restore routes the client without waiting on the Steward refresh
     expect(clientRef.setBaseUrl.mock.invocationCallOrder[0]).toBeLessThan(
       clientRef.setToken.mock.invocationCallOrder.at(-1) as number,
     );
+  });
+
+  it("repairs a pending shared-adapter base when shared tier is disabled", async () => {
+    const sharedApiBase =
+      "https://api.elizacloud.ai/api/v1/eliza/agents/shared-agent";
+    savePendingCloudHandoff({
+      sharedAgentId: "shared-agent",
+      dedicatedAgentId: "dedicated-agent",
+      sharedApiBase,
+      cloudApiBase: "https://api.elizacloud.ai/api/v1",
+      startedAt: Date.now(),
+    });
+    const clientRef = { setBaseUrl: vi.fn(), setToken: vi.fn() };
+
+    await applyRestoredConnection({
+      restoredActiveServer: {
+        id: "cloud:shared-agent",
+        kind: "cloud",
+        label: "Eliza Cloud",
+        apiBase: sharedApiBase,
+        accessToken: "paired-token",
+      },
+      clientRef,
+    });
+
+    expect(clientRef.setBaseUrl).toHaveBeenCalledWith(
+      "https://shared-agent.elizacloud.ai",
+    );
+    expect(clientRef.setToken).toHaveBeenCalledWith("paired-token");
   });
 });
 
